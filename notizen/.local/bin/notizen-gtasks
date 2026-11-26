@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""Pull open Google Tasks into the Obsidian vault inbox and mark them completed.
+
+One-way capture sync (Option A): Google Tasks serves as a quick mobile/voice
+capture inbox (e.g. via Android Gemini), while the Obsidian vault remains the
+single source of truth.
+
+Stdlib-only implementation (no pip/venv dependencies).
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import datetime as dt
+import hashlib
+import http.server
+import json
+import os
+import secrets
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+API_BASE = "https://tasks.googleapis.com/tasks/v1"
+SCOPE = "https://www.googleapis.com/auth/tasks"
+
+DEFAULT_LIST_NAMES = {"meine aufgaben", "my tasks"}
+
+CONFIG_DIR = Path(
+    os.environ.get("NOTIZEN_GTASKS_CONFIG", Path.home() / ".config" / "notizen-gtasks")
+)
+CLIENT_SECRET_FILE = CONFIG_DIR / "client_secret.json"
+TOKEN_FILE = CONFIG_DIR / "token.json"
+VAULT_DIR = Path(os.environ.get("NOTIZEN_VAULT", Path.home() / "Dokumente" / "Notizen"))
+INBOX_FILE = VAULT_DIR / "00 Inbox" / "Inbox.md"
+
+
+def load_client_config() -> dict[str, str]:
+    if not CLIENT_SECRET_FILE.exists():
+        raise SystemExit(
+            f"Missing OAuth client file: {CLIENT_SECRET_FILE}\n"
+            "Download the Desktop OAuth client JSON from Google Cloud Console "
+            "and save it there, then run: notizen-gtasks auth"
+        )
+    raw = json.loads(CLIENT_SECRET_FILE.read_text(encoding="utf-8"))
+    cfg = raw.get("installed") or raw.get("web")
+    if not cfg or "client_id" not in cfg:
+        raise SystemExit(f"Invalid OAuth client JSON in {CLIENT_SECRET_FILE}")
+    return cfg
+
+
+def write_secret_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
+    try:
+        os.chmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.write("\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    json_body: dict[str, Any] | None = None,
+    form_body: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    req_headers = dict(headers or {})
+    data: bytes | None = None
+    if json_body is not None:
+        data = json.dumps(json_body).encode("utf-8")
+        req_headers["Content-Type"] = "application/json; charset=utf-8"
+    elif form_body is not None:
+        data = urllib.parse.urlencode(form_body).encode("utf-8")
+        req_headers["Content-Type"] = "application/x-www-form-urlencoded"
+
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = resp.read().decode("utf-8")
+            return json.loads(payload) if payload else {}
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {err.code} {method} {url}: {detail}") from err
+
+
+def cmd_auth() -> None:
+    cfg = load_client_config()
+    verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+    state = secrets.token_urlsafe(16)
+    result: dict[str, str] = {}
+
+    class CallbackHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            params = urllib.parse.parse_qs(parsed.query)
+            if params.get("state", [None])[0] != state:
+                self.send_response(400)
+                self.end_headers()
+                self.wfile.write(b"Invalid OAuth state.")
+                return
+            if "error" in params:
+                result["error"] = params["error"][0]
+            elif "code" in params:
+                result["code"] = params["code"][0]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(
+                b"<html><body><h2>Anmeldung erfolgreich.</h2>"
+                b"<p>Du kannst dieses Fenster jetzt schliessen.</p></body></html>"
+            )
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), CallbackHandler)
+    port = server.server_address[1]
+    redirect_uri = f"http://127.0.0.1:{port}"
+
+    auth_params = urllib.parse.urlencode(
+        {
+            "client_id": cfg["client_id"],
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": SCOPE,
+            "access_type": "offline",
+            "prompt": "consent",
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        }
+    )
+    auth_url = f"{AUTH_URL}?{auth_params}"
+    print("Opening browser for Google Tasks authorization...")
+    print(f"If no browser opens, visit:\n{auth_url}\n")
+    webbrowser.open(auth_url)
+
+    server.handle_request()
+    server.server_close()
+
+    if "error" in result:
+        raise SystemExit(f"Authorization failed: {result['error']}")
+    if "code" not in result:
+        raise SystemExit("Authorization cancelled (no code received).")
+
+    form = {
+        "client_id": cfg["client_id"],
+        "code": result["code"],
+        "code_verifier": verifier,
+        "grant_type": "authorization_code",
+        "redirect_uri": redirect_uri,
+    }
+    if cfg.get("client_secret"):
+        form["client_secret"] = cfg["client_secret"]
+
+    token_data = http_json(TOKEN_URL, method="POST", form_body=form)
+    if "refresh_token" not in token_data:
+        raise SystemExit(
+            "Google did not return a refresh_token. "
+            "Revoke access at https://myaccount.google.com/permissions and retry."
+        )
+    token_data["expires_at"] = (
+        dt.datetime.now(dt.timezone.utc).timestamp() + int(token_data.get("expires_in", 3600)) - 60
+    )
+    write_secret_json(TOKEN_FILE, token_data)
+    print(f"Saved token to {TOKEN_FILE}")
+
+
+def get_access_token() -> str:
+    if not TOKEN_FILE.exists():
+        raise SystemExit(
+            f"Not authenticated yet ({TOKEN_FILE} missing). Run: notizen-gtasks auth"
+        )
+    token_data = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
+    now = dt.datetime.now(dt.timezone.utc).timestamp()
+    if token_data.get("access_token") and now < float(token_data.get("expires_at", 0)):
+        return str(token_data["access_token"])
+
+    cfg = load_client_config()
+    form = {
+        "client_id": cfg["client_id"],
+        "refresh_token": token_data["refresh_token"],
+        "grant_type": "refresh_token",
+    }
+    if cfg.get("client_secret"):
+        form["client_secret"] = cfg["client_secret"]
+
+    refreshed = http_json(TOKEN_URL, method="POST", form_body=form)
+    token_data["access_token"] = refreshed["access_token"]
+    token_data["expires_at"] = now + int(refreshed.get("expires_in", 3600)) - 60
+    if refreshed.get("refresh_token"):
+        token_data["refresh_token"] = refreshed["refresh_token"]
+    write_secret_json(TOKEN_FILE, token_data)
+    return str(token_data["access_token"])
+
+
+def api_get_paginated(access_token: str, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    page_token: str | None = None
+    headers = {"Authorization": f"Bearer {access_token}"}
+    while True:
+        query = dict(params or {})
+        query["maxResults"] = "100"
+        if page_token:
+            query["pageToken"] = page_token
+        url = f"{API_BASE}{path}?{urllib.parse.urlencode(query)}"
+        resp = http_json(url, headers=headers)
+        items.extend(resp.get("items", []))
+        page_token = resp.get("nextPageToken")
+        if not page_token:
+            return items
+
+
+def complete_task(access_token: str, list_id: str, task_id: str) -> None:
+    url = (
+        f"{API_BASE}/lists/{urllib.parse.quote(list_id, safe='')}"
+        f"/tasks/{urllib.parse.quote(task_id, safe='')}"
+    )
+    http_json(
+        url,
+        method="PATCH",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json_body={"status": "completed"},
+    )
+
+
+def format_task_line(task: dict[str, Any], *, list_prefix: str = "", indent: str = "") -> list[str]:
+    title = " ".join((task.get("title") or "").split())
+    if not title:
+        title = "(Ohne Titel)"
+    if list_prefix:
+        title = f"[{list_prefix}] {title}"
+
+    due = task.get("due")
+    if isinstance(due, str) and len(due) >= 10:
+        title = f"{title} 📅 {due[:10]}"
+
+    lines = [f"{indent}- [ ] {title}"]
+
+    notes = (task.get("notes") or "").strip()
+    if notes:
+        for raw_line in notes.splitlines():
+            clean = raw_line.strip()
+            if clean:
+                lines.append(f"{indent}  - {clean}")
+    return lines
+
+
+def format_tasks_block(
+    tasks_by_list: list[tuple[dict[str, Any], list[dict[str, Any]]]],
+    *,
+    now: dt.datetime | None = None,
+) -> tuple[str, list[tuple[str, str]]]:
+    """Build the markdown block to append and return (block_text, [(list_id, task_id), ...])."""
+    timestamp = (now or dt.datetime.now()).strftime("%Y-%m-%d %H:%M")
+    md_lines: list[str] = []
+    imported: list[tuple[str, str]] = []
+
+    for task_list, tasks in tasks_by_list:
+        open_tasks = [
+            t for t in tasks if t.get("status") != "completed" and not t.get("deleted")
+        ]
+        if not open_tasks:
+            continue
+
+        list_id = str(task_list["id"])
+        list_title = str(task_list.get("title") or "").strip()
+        list_prefix = (
+            "" if list_title.casefold() in DEFAULT_LIST_NAMES else list_title
+        )
+
+        by_id = {str(t["id"]): t for t in open_tasks}
+        children: dict[str, list[dict[str, Any]]] = {}
+        roots: list[dict[str, Any]] = []
+
+        for task in sorted(open_tasks, key=lambda t: str(t.get("position", ""))):
+            parent_id = task.get("parent")
+            if parent_id and str(parent_id) in by_id:
+                children.setdefault(str(parent_id), []).append(task)
+            else:
+                roots.append(task)
+
+        def emit(task: dict[str, Any], depth: int) -> None:
+            indent = "  " * depth
+            prefix = list_prefix if depth == 0 else ""
+            md_lines.extend(format_task_line(task, list_prefix=prefix, indent=indent))
+            imported.append((list_id, str(task["id"])))
+            for child in children.get(str(task["id"]), []):
+                emit(child, depth + 1)
+
+        for root in roots:
+            emit(root, 0)
+
+    if not md_lines:
+        return "", []
+
+    block = f"--- {timestamp} (Google Tasks) ---\n" + "\n".join(md_lines) + "\n"
+    return block, imported
+
+
+def append_to_inbox(inbox_path: Path, block: str) -> None:
+    existing = inbox_path.read_text(encoding="utf-8") if inbox_path.exists() else ""
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    sep = "\n" if existing and not existing.endswith("\n\n") else ""
+    updated = existing + sep + block
+
+    inbox_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".inbox-", dir=inbox_path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(updated)
+        os.replace(tmp_name, inbox_path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def cmd_sync(*, list_filter: str | None, dry_run: bool) -> None:
+    access_token = get_access_token()
+    task_lists = api_get_paginated(access_token, "/users/@me/lists")
+    if list_filter:
+        wanted = list_filter.casefold()
+        task_lists = [tl for tl in task_lists if str(tl.get("title", "")).casefold() == wanted]
+
+    tasks_by_list: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for tl in task_lists:
+        list_id = str(tl["id"])
+        tasks = api_get_paginated(
+            access_token,
+            f"/lists/{urllib.parse.quote(list_id, safe='')}/tasks",
+            params={"showCompleted": "false", "showHidden": "false"},
+        )
+        if tasks:
+            tasks_by_list.append((tl, tasks))
+
+    block, imported = format_tasks_block(tasks_by_list)
+    if not imported:
+        return
+
+    if dry_run:
+        print(block, end="")
+        print(f"[dry-run] Would import and complete {len(imported)} task(s).")
+        return
+
+    # Write to the vault first so no task is ever lost if completing fails.
+    append_to_inbox(INBOX_FILE, block)
+
+    failed = 0
+    for list_id, task_id in imported:
+        try:
+            complete_task(access_token, list_id, task_id)
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"Warning: imported task {task_id} but failed to mark completed: {exc}", file=sys.stderr)
+
+    print(f"Imported {len(imported)} Google Task(s) into {INBOX_FILE}.")
+    if failed:
+        raise SystemExit(1)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="notizen-gtasks",
+        description="Sync open Google Tasks one-way into the Obsidian vault inbox.",
+    )
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("auth", help="Run interactive OAuth2 login and store refresh token.")
+    sync_p = sub.add_parser("sync", help="Fetch open Google Tasks into Inbox.md (default).")
+    sync_p.add_argument(
+        "--list",
+        dest="list_name",
+        default=os.environ.get("NOTIZEN_GTASKS_LIST"),
+        help="Only import tasks from the list with this exact name.",
+    )
+    sync_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print what would be appended without modifying Inbox.md or Google Tasks.",
+    )
+    parser.add_argument(
+        "--list",
+        dest="root_list_name",
+        default=os.environ.get("NOTIZEN_GTASKS_LIST"),
+        help="Only import tasks from the list with this exact name.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        dest="root_dry_run",
+        action="store_true",
+        help="Print what would be appended without modifying Inbox.md or Google Tasks.",
+    )
+
+    args = parser.parse_args(argv)
+    if args.command == "auth":
+        cmd_auth()
+    elif args.command == "sync":
+        cmd_sync(list_filter=args.list_name, dry_run=args.dry_run)
+    else:
+        cmd_sync(list_filter=args.root_list_name, dry_run=args.root_dry_run)
+
+
+if __name__ == "__main__":
+    main()

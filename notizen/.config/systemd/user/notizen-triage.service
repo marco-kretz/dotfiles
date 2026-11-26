@@ -6,8 +6,9 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=%h/Dokumente/Notizen
 # No Bash, web or MCP tools; file tools are confined to the vault.
-# Refresh the GitHub overview first; "-" keeps the triage running if GitHub is unreachable.
+# Refresh GitHub overview and pull Google Tasks first; "-" keeps triage running if offline.
 ExecStartPre=-%h/.local/bin/notizen-github
+ExecStartPre=-%h/.local/bin/notizen-gtasks
 ExecStart=%h/.local/share/mise/installs/claude/latest/claude -p /triage --model sonnet --tools Read,Edit,Write,Glob,Grep --strict-mcp-config --permission-mode acceptEdits
 # Commit afterwards so `git show` shows what the run changed.
 ExecStartPost=/bin/sh -c 'git add -A && git commit -q -m "chore: 🔧 Triage $(date +%%F)" || true'
