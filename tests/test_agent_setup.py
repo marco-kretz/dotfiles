@@ -15,31 +15,34 @@ class AgentSetupTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             source = home / '.agents/skills'
-            target = home / '.claude/skills'
-            target.mkdir(parents=True)
+            targets = [home / '.claude/skills', home / '.gemini/config/skills']
             for name in ('shared', 'override', 'local'):
                 skill = source / name
                 skill.mkdir(parents=True)
                 (skill / 'SKILL.md').write_text('skill\n')
-            (target / 'override').symlink_to(home / 'private/override')
-            (target / 'foreign-dead').symlink_to(home / 'private/missing')
-            (target / 'alias').symlink_to(source / 'other-missing')
-            (target / 'retired').symlink_to(source / 'retired')
-            (target / 'local').mkdir()
+            for target in targets:
+                target.mkdir(parents=True)
+                (target / 'override').symlink_to(home / 'private/override')
+                (target / 'foreign-dead').symlink_to(home / 'private/missing')
+                (target / 'alias').symlink_to(source / 'other-missing')
+                (target / 'retired').symlink_to(source / 'retired')
+                (target / 'local').mkdir()
             command = ['bash', str(ROOT / 'link-agent-skills.sh')]
             environment = {**os.environ, 'HOME': str(home)}
             subprocess.run(command + ['--dry-run', '--prune'], env=environment, check=True, capture_output=True)
-            self.assertFalse((target / 'shared').exists())
-            self.assertTrue((target / 'retired').is_symlink())
-            self.assertEqual((target / 'alias').readlink(), source / 'other-missing')
+            for target in targets:
+                self.assertFalse((target / 'shared').exists())
+                self.assertTrue((target / 'retired').is_symlink())
+                self.assertEqual((target / 'alias').readlink(), source / 'other-missing')
             for _ in range(2):
                 subprocess.run(command + ['--prune'], env=environment, check=True, capture_output=True)
-                self.assertEqual((target / 'shared').readlink(), source / 'shared')
-                self.assertEqual((target / 'override').readlink(), home / 'private/override')
-                self.assertTrue((target / 'foreign-dead').is_symlink())
-                self.assertEqual((target / 'alias').readlink(), source / 'other-missing')
-                self.assertTrue((target / 'local').is_dir())
-                self.assertFalse((target / 'retired').is_symlink())
+                for target in targets:
+                    self.assertEqual((target / 'shared').readlink(), source / 'shared')
+                    self.assertEqual((target / 'override').readlink(), home / 'private/override')
+                    self.assertTrue((target / 'foreign-dead').is_symlink())
+                    self.assertEqual((target / 'alias').readlink(), source / 'other-missing')
+                    self.assertTrue((target / 'local').is_dir())
+                    self.assertFalse((target / 'retired').is_symlink())
 
     def test_shared_skills(self):
         skills = ROOT / 'agents/.agents/skills'
@@ -51,9 +54,15 @@ class AgentSetupTest(unittest.TestCase):
             self.assertIn('description:', frontmatter, skill)
             fences = sum(line.startswith('```') for line in text.splitlines())
             self.assertEqual(fences % 2, 0, skill)
-        text = (ROOT / 'claude-code/.claude/CLAUDE.md').read_text()
-        self.assertIn('ddev worktree <branch>', text)
-        self.assertIn('Conventional Commits', text)
+        shared_rules = (ROOT / 'agents/.agents/AGENTS.md').read_text()
+        self.assertIn('ddev worktree <branch>', shared_rules)
+        self.assertIn('Conventional Commits', shared_rules)
+
+        claude_rules = (ROOT / 'claude-code/.claude/CLAUDE.md').read_text()
+        self.assertIn('@~/.agents/AGENTS.md', claude_rules)
+
+        agy_rules = (ROOT / 'antigravity/.gemini/config/AGENTS.md').read_text()
+        self.assertIn('(~/.agents/AGENTS.md)', agy_rules)
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,4 +1,5 @@
 [tools]
+antigravity-cli = "latest"
 claude = "latest"
 gh = "latest"
 glab = "latest"

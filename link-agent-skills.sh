@@ -2,18 +2,22 @@
 #
 # link-agent-skills.sh
 #
-# Symlinks skills from ~/.agents/skills/ into ~/.claude/skills/ so that
-# Claude Code picks them up. Idempotent — safe to run repeatedly.
+# Symlinks skills from ~/.agents/skills/ into ~/.claude/skills/ and
+# ~/.gemini/config/skills/ so that Claude Code and Antigravity CLI pick them up.
+# Idempotent — safe to run repeatedly.
 #
 # Usage: ./link-agent-skills.sh [--dry-run] [--prune]
 #   --dry-run   Show what would happen without making changes
-#   --prune     Remove dead symlinks in ~/.claude/skills/ that point to
+#   --prune     Remove dead symlinks in target dirs that point to
 #               non-existent ~/.agents/skills/ targets
 
 set -euo pipefail
 
 SRC="${HOME}/.agents/skills"
-DST="${HOME}/.claude/skills"
+DSTS=(
+  "${HOME}/.claude/skills"
+  "${HOME}/.gemini/config/skills"
+)
 
 DRY_RUN=0
 PRUNE=0
@@ -43,60 +47,64 @@ if [[ ! -d "$SRC" ]]; then
   exit 0
 fi
 
-# Ensure destination exists
-if [[ ! -d "$DST" ]]; then
-  run mkdir -p "$DST"
-fi
-
 linked=0
 skipped=0
 pruned=0
 
-# Link skills
 shopt -s nullglob
-for skill_path in "$SRC"/*/; do
-  name="$(basename "$skill_path")"
-  target="$DST/$name"
+for DST in "${DSTS[@]}"; do
+  echo "→ $DST"
 
-  # Only link directories that actually contain a SKILL.md
-  if [[ ! -f "$skill_path/SKILL.md" ]]; then
-    echo "⚠ $name: no SKILL.md — skipped"
-    (( ++skipped ))
-    continue
+  # Ensure destination exists
+  if [[ ! -d "$DST" ]]; then
+    run mkdir -p "$DST"
   fi
 
-  if [[ -L "$target" ]]; then
-    # Existing symlink — already pointing to the right place?
-    current="$(readlink "$target")"
-    if [[ "$current" == "${skill_path%/}" ]]; then
+  # Link skills
+  for skill_path in "$SRC"/*/; do
+    name="$(basename "$skill_path")"
+    target="$DST/$name"
+
+    # Only link directories that actually contain a SKILL.md
+    if [[ ! -f "$skill_path/SKILL.md" ]]; then
+      echo "⚠ $name: no SKILL.md — skipped"
       (( ++skipped ))
       continue
     fi
-    echo "✗ $name: existing symlink points to $current — preserved"
-    (( ++skipped ))
-    continue
-  elif [[ -e "$target" ]]; then
-    echo "✗ $name: real file/directory exists at $target — skipped"
-    (( ++skipped ))
-    continue
-  fi
 
-  run ln -s "${skill_path%/}" "$target"
-  echo "✓ $name linked"
-  (( ++linked ))
-done
-
-# Prune dead symlinks
-if [[ $PRUNE -eq 1 ]]; then
-  for link in "$DST"/*; do
-    [[ -L "$link" ]] || continue
-    if [[ ! -e "$link" ]] && [[ "$(readlink "$link")" == "$SRC/$(basename "$link")" ]]; then
-      echo "✗ $(basename "$link"): dead shared-skill symlink removed"
-      run rm "$link"
-      (( ++pruned ))
+    if [[ -L "$target" ]]; then
+      # Existing symlink — already pointing to the right place?
+      current="$(readlink "$target")"
+      if [[ "$current" == "${skill_path%/}" ]]; then
+        (( ++skipped ))
+        continue
+      fi
+      echo "✗ $name: existing symlink points to $current — preserved"
+      (( ++skipped ))
+      continue
+    elif [[ -e "$target" ]]; then
+      echo "✗ $name: real file/directory exists at $target — skipped"
+      (( ++skipped ))
+      continue
     fi
+
+    run ln -s "${skill_path%/}" "$target"
+    echo "✓ $name linked"
+    (( ++linked ))
   done
-fi
+
+  # Prune dead symlinks
+  if [[ $PRUNE -eq 1 ]]; then
+    for link in "$DST"/*; do
+      [[ -L "$link" ]] || continue
+      if [[ ! -e "$link" ]] && [[ "$(readlink "$link")" == "$SRC/$(basename "$link")" ]]; then
+        echo "✗ $(basename "$link"): dead shared-skill symlink removed"
+        run rm "$link"
+        (( ++pruned ))
+      fi
+    done
+  fi
+done
 
 echo ""
 echo "Done: $linked linked, $skipped unchanged/skipped, $pruned pruned"

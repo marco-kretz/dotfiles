@@ -4,22 +4,26 @@
 
 ```bash
 sudo pacman -S stow starship
+cp antigravity/.gemini/antigravity-cli/settings.json.example antigravity/.gemini/antigravity-cli/settings.json   # git-ignored, machine-local
 cp claude-code/.claude/settings.json.example claude-code/.claude/settings.json   # git-ignored, machine-local
-stow --no-folding -t ~ git starship mise agents claude-code playwright notizen pipewire openrgb ddev brave noctalia
+stow --no-folding -t ~ git starship mise agents antigravity claude-code playwright notizen pipewire openrgb ddev brave noctalia
 ```
 
 On WSL2, stow only the shell packages:
 
 ```bash
-stow -t ~ wsl starship git agents claude-code
+stow --no-folding -t ~ wsl starship git agents antigravity claude-code
 ```
 
 If existing files conflict, back them up and compare them first; do not use a blind `stow --adopt`.
 
-## Agent skills
+## Agent rules and skills
 
-Shared skills live in `agents/.agents/skills/` (stowed to `~/.agents/skills/`). Claude Code reads them through
-symlinks in `~/.claude/skills/`:
+Shared rules live in `agents/.agents/AGENTS.md` and shared skills in `agents/.agents/skills/` (stowed to `~/.agents/`).
+
+- **Claude Code** imports `~/.agents/AGENTS.md` from `~/.claude/CLAUDE.md`.
+- **Antigravity CLI** (`antigravity` package) includes `~/.agents/AGENTS.md` from `~/.gemini/config/AGENTS.md`.
+- Both read shared skills through symlinks in `~/.claude/skills/` and `~/.gemini/config/skills/`:
 
 ```bash
 ./link-agent-skills.sh --dry-run --prune
