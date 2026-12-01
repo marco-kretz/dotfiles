@@ -61,8 +61,9 @@ playwright-cli -s=my-task close
 
 ## Notizen
 
-Expects the vault at `~/Dokumente/Notizen` with its own `.claude/commands/triage.md`. The timer runs
-`claude -p /triage` daily at 07:30 (file tools only, confined to the vault), refreshes `GitHub.md` via
+Expects the vault at `~/Dokumente/Notizen` with its own `.agents/skills/triage/SKILL.md`. The timer runs
+`agy --model gemini-4-hydrogen-medium -p /triage` daily at 07:30 (confined to the vault with
+`--sandbox` and `allowNonWorkspaceAccess: false`), refreshes `GitHub.md` via
 `notizen-github` first and commits the result.
 
 ```bash

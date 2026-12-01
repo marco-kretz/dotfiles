@@ -1,14 +1,14 @@
 [Unit]
-Description=Notes vault triage with Claude Code
+Description=Notes vault triage with Antigravity CLI
 After=network-online.target
 
 [Service]
 Type=oneshot
 WorkingDirectory=%h/Dokumente/Notizen
-# No Bash, web or MCP tools; file tools are confined to the vault.
+# Confined to the vault via --sandbox and allowNonWorkspaceAccess=false.
 # Refresh GitHub overview and pull Google Tasks first; "-" keeps triage running if offline.
 ExecStartPre=-%h/.local/bin/notizen-github
 ExecStartPre=-%h/.local/bin/notizen-gtasks
-ExecStart=%h/.local/share/mise/installs/claude/latest/claude -p /triage --model sonnet --tools Read,Edit,Write,Glob,Grep --strict-mcp-config --permission-mode acceptEdits
+ExecStart=%h/.local/share/mise/installs/antigravity-cli/latest/agy --model gemini-4-hydrogen-medium --sandbox --settings '{"allowNonWorkspaceAccess": false}' --print-timeout 5m -p /triage
 # Commit afterwards so `git show` shows what the run changed.
 ExecStartPost=/bin/sh -c 'git add -A && git commit -q -m "chore: 🔧 Triage $(date +%%F)" || true'
