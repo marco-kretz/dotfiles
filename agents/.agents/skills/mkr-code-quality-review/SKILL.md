@@ -28,4 +28,4 @@ Prioritize structural regressions and high-value simplifications over cosmetic c
 
 Separate problems introduced by the diff from pre-existing debt and optional improvements. A plausible refactor or personal style preference is not enough to block approval. Recommend broader restructuring only when its benefit justifies the scope.
 
-Return a small set of actionable findings ordered by severity. If none meet that bar, say so. State relevant validation limits without inventing test evidence.
+Return a small set of actionable findings ordered by severity (`Blocking`, `Important`, or `Minor`). If none meet that bar, say so. State relevant validation limits without inventing test evidence.
