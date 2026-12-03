@@ -18,7 +18,7 @@ The `pull-request` workflow can explicitly request this skill as part of its ind
 - Seek substantial simplifications that delete concepts, branches, state, or layers. Prefer an existing option, hook, or helper over a new mechanism.
 - Flag scattered special cases, repeated conditionals, and feature logic leaking into shared infrastructure. Explain the ownership or state-model problem behind them.
 - Question wrappers, generic frameworks, and pass-through helpers that add indirection without reducing complexity. Extraction is useful only when it improves cohesion or reuse.
-- Flag casts, unclear optionality, and silent fallbacks that conceal broken contracts. Preserve necessary validation at external boundaries.
+- Flag casts, unclear optionality, suppressed errors, and silent fallbacks (including ignored return values on security or durability calls) that conceal broken contracts. Preserve necessary validation at external boundaries.
 - Treat file growth as a signal to inspect cohesion. Crossing 1,000 lines alone is not a blocker; identify the concrete responsibility or navigation problem.
 - Flag partial updates that can leave inconsistent state. Suggest parallel execution only when operations are independent and it meaningfully improves the flow.
 
@@ -26,6 +26,6 @@ The `pull-request` workflow can explicitly request this skill as part of its ind
 
 Prioritize structural regressions and high-value simplifications over cosmetic cleanup. Be direct, but support each finding with a file/line reference, the concrete maintenance cost or failure mode, and a simpler alternative with its tradeoff.
 
-Separate problems introduced by the diff from pre-existing debt and optional improvements. A plausible refactor or personal style preference is not enough to block approval. Recommend broader restructuring only when its benefit justifies the scope.
+Separate problems introduced by the diff from pre-existing debt and optional improvements (unchanged helpers whose contract breaks under new inputs or invariants introduced by the diff count as introduced by the diff). A plausible refactor or personal style preference is not enough to block approval. Recommend broader restructuring only when its benefit justifies the scope.
 
 Return a small set of actionable findings ordered by severity (`Blocking`, `Important`, or `Minor`). If none meet that bar, say so. State relevant validation limits without inventing test evidence.
