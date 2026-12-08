@@ -1,18 +1,6 @@
 {
   "version": 3,
-  "skills": {
-    "frontend-design": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/anthropics/skills.git",
-      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
-      "skillPath": "skills/frontend-design/SKILL.md",
-      "skillFolderHash": "d79e2a5bb4df4a386c2adcdd9ab8709bba28c3f6",
-      "pluginName": "example-skills",
-      "installedAt": "2026-12-01T09:23:54.629Z",
-      "updatedAt": "2026-12-01T09:23:54.629Z"
-    }
-  },
+  "skills": {},
   "dismissed": {
     "findSkillsPrompt": true
   },
