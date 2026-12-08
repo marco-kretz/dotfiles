@@ -29,15 +29,16 @@
 - One writer per checkout; reviewers inspect and report without editing. Give children explicit scope, applicable shared/project rules, and approval boundaries.
 - Never assume another harness's agents, tools, MCP servers, or permissions are available. Do not switch harnesses as a fallback without approval.
 
-## DDEV + git worktrees
+## DDEV
 
-In a DDEV project (`.ddev/config.yaml` present), create worktrees with `ddev worktree <branch>`,
-not plain `git worktree add` or a harness's generic worktree tool. It sets the project name
-in `.ddev/config.local.yaml` (gitignored), starts the project, and copies the DB.
-Never use `ddev config --project-name` for this; it changes committed configuration.
-Worktree creation and DB copying must be within the authorized task. Cleanup destroys the
-worktree's database: confirm the exact disposable project and uncommitted state before
-`ddev delete -O <name> && git worktree remove <dir>`.
+- Prefer DDEV locally whenever `.ddev/config.yaml` is present and `ddev` is installed/initialized for the project (check e.g. `ddev describe` or `.env.local`; `.ddev/config.local.yaml` is optional and only needed for overrides/worktrees). Use `ddev` commands (`ddev exec`, `ddev composer`, `ddev console`, `ddev mysql`, etc.) consistently and never fall back to or mix with `just` / `docker compose`, even if `justfile` or `docker-compose.yaml` also exist in the repository.
+- Git worktrees: in a DDEV project (`.ddev/config.yaml` present), create worktrees with `ddev worktree <branch>`,
+  not plain `git worktree add` or a harness's generic worktree tool. It sets the project name
+  in `.ddev/config.local.yaml` (gitignored), starts the project, and copies the DB.
+  Never use `ddev config --project-name` for this; it changes committed configuration.
+  Worktree creation and DB copying must be within the authorized task. Cleanup destroys the
+  worktree's database: confirm the exact disposable project and uncommitted state before
+  `ddev delete -O <name> && git worktree remove <dir>`.
 
 ## Browser testing
 
