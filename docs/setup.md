@@ -45,8 +45,9 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests
 
 ## Playwright CLI
 
-`playwright-cli` comes from mise; the stowed config runs headless system Chromium with an isolated in-memory
-profile. `playwright-cli -s=<session> config-print` shows the resolved config.
+`playwright-cli` comes from mise; the stowed config runs headless Playwright Chromium (`playwright-cli install-browser chromium`) with an isolated
+in-memory profile. Claude Code points `PLAYWRIGHT_MCP_CONFIG` at it, because the CLI otherwise only reads
+`.playwright/cli.config.json` from the current directory. `playwright-cli -s=<session> config-print` shows the resolved config.
 
 ```bash
 playwright-cli -s=my-task open https://your-project.ddev.site

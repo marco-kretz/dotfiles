@@ -4,7 +4,6 @@
     "isolated": true,
     "launchOptions": {
       "headless": true,
-      "executablePath": "/usr/bin/chromium",
       "chromiumSandbox": true
     }
   }

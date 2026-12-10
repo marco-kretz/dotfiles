@@ -3,6 +3,7 @@
   "env": {
     "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS": "1",
     "PONYTAIL_DEFAULT_MODE": "lite",
+    "PLAYWRIGHT_MCP_CONFIG": "/home/marco/.playwright/cli.config.json",
     "TYPESAFE_API_KEY": "<your-typesafe-api-key>"
   },
   "attribution": {
