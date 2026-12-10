@@ -12,7 +12,7 @@ Give a thorough, evidence-based review of the branch or pull request changes. Re
 Inspect `git diff <base>...<head>` (e.g., `<base>...HEAD` or `<base>...<headRefOid>`), `git log --oneline <base>...<head>`, repository instructions, and enough surrounding code (callers, config, tests) to verify every claim against source.
 
 Read-only inspection only:
-- Allowed: reading files, searching the codebase, read-only `git` commands (`git diff`, `git log`, `git show`, `git status`), and read-only local DB or runtime inspection (`SELECT`, `EXPLAIN`, row counts, latency checks via the project's local DB tool such as `ddev mysql`).
+- Allowed: reading files, searching the codebase, read-only `git` commands (`git diff`, `git log`, `git show`, `git status`), and read-only local DB or runtime inspection (`SELECT`, `EXPLAIN`, row counts, latency checks via the project's local DB tool such as `ddev mysql`), and headless browser inspection of the local environment (navigate, snapshot, screenshot, console) without state-changing actions.
 - Forbidden: creating, editing, or deleting files; mutating `git` state; running `INSERT`/`UPDATE`/`DELETE`/DDL or any mutating commands; running test suites; delegating to other agents.
 
 ## Review criteria
@@ -30,6 +30,7 @@ Read-only inspection only:
   - **Deploy, rollout, and cache/state invalidation:** Trace what happens in production when the change ships: long-lived HTTP/CDN/edge/application caches (e.g., stale cached HTML referencing re-hashed or removed assets, old markup/JSON shapes), missing cache purges in deploy workflows, schema/data migrations vs. running code during rollout, and required one-off operational steps (cache purges, env vars, cron/worker restarts). Check deploy scripts/workflows whenever cached pages, assets, or runtime contracts change.
   - **Docs for public or breaking changes:** When public contracts, config/auth requirements, or operational workflows change, verify that the repository's own documentation stays in sync.
 - **Real-data smoke checks (when applicable):** When the change touches DB queries, views, or date/filter logic, run brief read-only checks against the local environment (worst-case cardinality/response size, query latency/`EXPLAIN`, boundary dates/inputs) and report the measured facts. If the local environment or DB is unavailable, state that explicitly under validation limits.
+- **Rendered result (when applicable):** When the change affects templates, styles, frontend scripts, or user-visible output, load the affected pages in the local environment with a headless browser. Check that the changed behavior is visible, the layout holds at relevant viewports, and no new console errors appear. If no local environment is running, state it under validation limits.
 - **Security and data safety:** Untrusted input validation, permissions, injection risks, destructive or irreversible operations, migrations.
 - **Tests:** Is the risky behavior meaningfully covered, and would tests fail if the change were broken?
 - **Project rules:** Compliance with repository instructions and shared agent rules.

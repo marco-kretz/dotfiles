@@ -1,9 +1,9 @@
 ---
-name: mkr-code-quality-review
+name: simplicity-review
 description: Review a diff for structural maintainability problems and substantial simplification opportunities when a strict code-quality review is requested, including during pull-request preparation.
 ---
 
-# MKR Code Quality Review
+# Simplicity Review
 
 Give a demanding, evidence-based review of the requested changes. Look for ways to remove complexity while preserving behavior. Report findings; edit only when separately authorized.
 
